@@ -1,6 +1,7 @@
 #pragma once
 #include "psram_unique_ptr.hpp"
 #include <cstdint>
+#include <deque>
 #include <stddef.h>
 
 // this file contains definitions of various structs used in Audio lib
@@ -122,9 +123,8 @@ struct m4aHdr_t { // used in read_M4A_Header
 struct plCh_t { // used in playChunk
     uint32_t  count = 0;
     size_t    i2s_bytesConsumed;
-    uint16_t  samples;
-    int16_t*  sample[2];
     esp_err_t err;
+    int32_t* sourceBuff = nullptr;
 };
 
 struct lVar_t { // used in loop
@@ -201,8 +201,7 @@ typedef struct _tspp { // used in ts_parsePacket
     uint8_t fillData{};
 
     void reset() {
-        // Default-initialize alles neu (inklusive Array)
-        *this = _tspp{};
+        *this = _tspp{}; // Default-initialize all new (inclusive Array)
     }
 } tspp_t;
 
@@ -217,10 +216,14 @@ struct pwst_t { // used in processWebStream
 };
 
 struct gchs_t { // used in getChunkSize
-    bool   f_skipCRLF;
-    bool   isHttpChunked;
-    size_t transportLimit;
-    bool   oneByteOfTwo;
+    int32_t      chunkSize = -1;
+    uint32_t     timeStamp = {};
+    ps_ptr<char> chunkLine = {};
+    ps_ptr<char> extension = {};
+    ps_ptr<char> trailer = {};
+    uint16_t     position = 0;
+
+    void reset() { *this = gchs_t{}; }
 };
 
 struct pwf_t { // used in processWebFile
@@ -257,8 +260,8 @@ struct sbyt_t { // used in sendBytes
 };
 
 struct rmet_t {          // used in readMetadata
-    uint16_t pos_ml = 0; // determines the current position in metaline
-    uint16_t metaDataSize = 0;
+    uint32_t pos_ml = 0; // determines the current position in metaline
+    uint32_t metaDataSize = 0;
     uint16_t res = 0;
 };
 
@@ -328,7 +331,7 @@ struct phrah_t { // used in parseHttpRangeHeader
 struct sdet_t { // used in streamDetection
     uint32_t tmr_slow = 0;
     uint32_t tmr_lost = 0;
-    uint8_t  cnt_slow = 0;
+    uint32_t cnt_slow = 0;
     uint8_t  cnt_lost = 0;
 };
 
@@ -338,32 +341,27 @@ struct fnsy_t { // used in findNextSync
 };
 
 struct audioItems_t {
-    float    gain_ls_db = 0.0;   // lowshelf
-    float    gain_peq_db = 0.0;  // peakingEQ
-    float    gain_hs_db = 0.0;   // highshelf
-    float    pre_gain = 0.0;     // correction factor for level adjustment
-    float    coeffs[3][5] = {0};
-    float    state_biquad[3][4] = {0};
-    uint8_t  volume = 0;
-    uint8_t  volume_steps = 21;
-    float    cur_volume = 0.0f;
-    float    limiter[2] = {0};
-    float    balance = 0.0f; // -16.0 dB left ... 0 ... -16 db right
-    bool     mute = false;
+    float   gain_ls_db = 0.0;  // lowshelf
+    float   gain_peq_db = 0.0; // peakingEQ
+    float   gain_hs_db = 0.0;  // highshelf
+    float   pre_gain = 0.0;    // correction factor for level adjustment
+    float   coeffs[3][5] = {0};
+    float   state_biquad[3][4] = {0};
+    uint8_t volume = 0;
+    uint8_t volume_steps = 21;
+    float   cur_volume = 0.0f;
+    float   limiter[2] = {0};
+    float   balance = 0.0f; // -16.0 dB left ... 0 ... -16 db right
+    bool    mute = false;
 };
 
-#define DMA_DESC_NUM  16  // number of I2S DMA buffer
-#define DMA_FRAME_NUM 192 // number of frames in one DMA buffer
 struct i2s_items_t {
-    uint16_t DESC_NUM = DMA_DESC_NUM;
-    uint16_t FRAME_NUM = DMA_FRAME_NUM;
-    uint8_t  i2s_num = 0;
+    int32_t  i2s_num = 0;
     uint32_t sampleRate = 48000;
     bool     commFMT = false;
 };
 
 struct vu_items_t {
-    const uint16_t  DELAY_BUFFER_SIZE = DMA_DESC_NUM * DMA_FRAME_NUM; // Runtime in I2S-DMA
     ps_ptr<int32_t> delay_l;
     ps_ptr<int32_t> delay_r;
     uint16_t        delay_line_index = 0;
@@ -416,9 +414,32 @@ struct resampler_t {
     uint32_t                outFrames = 0;
     BiquadCoeffs            g_lpCoeffs;
     // Condition for continuous interpolation between frames
-    int32_t lastL = 0;  // Last left sample from previous frame
-    int32_t lastR = 0;  // Last right sample from previous frame
-    bool hasLast = false;  // First frame has no “last”
+    int32_t lastL = 0;       // Last left sample from previous frame
+    int32_t lastR = 0;       // Last right sample from previous frame
+    bool    hasLast = false; // First frame has no “last”
+};
+
+struct info_queue_t {
+    std::deque<ps_ptr<char>>          msg = {};
+    std::deque<ps_ptr<char>>          s = {};
+    std::deque<uint8_t>               e = {}; // event type
+    std::deque<int32_t>               arg1 = {};
+    std::deque<int32_t>               arg2 = {};
+    std::deque<std::vector<uint32_t>> vec = {}; // apic [pos, len, pos, len, pos, len, ....]
+
+    void reset() { *this = info_queue_t{}; }
+};
+
+struct icy_items_t {
+    ps_ptr<char> icy_genre = {};
+    ps_ptr<char> icy_logo = {};
+    ps_ptr<char> icy_name = {};
+    ps_ptr<char> icy_description = {};
+    ps_ptr<char> icy_url = {};
+    ps_ptr<char> icy_metaint = {};
+    ps_ptr<char> icy_br = {};
+
+    void reset() { *this = icy_items_t{}; }
 };
 
 } // namespace audiolib

@@ -119,6 +119,9 @@ Ezek a PCB lapok az alábbi 3D nyomtatási tervekhez igazodnak.
     <img src="images/buymeacoffee.png" width="200">
 </a>  
 
+### v0.8.9
+- Hibajavítás ahol a connectmedia.hu -ról származó sztrímek összeomlást okoztak. (by Maciej Bednarski)
+- SSD1322 OLED kijelzőnél VU peak bentragadásának javítása.
 ### v0.8.8
 - Az audioI2S audio könyvtár a Schreibfaul1 által fejlesztett V3.4.5h (2026. marc 18.) frissítés.
 - Távirányító deep sleep módból ébresztés más távirányítókra is felébredt ezért mostantól a POWER gombot kétszer kell megnyomni az ébresztéshez.

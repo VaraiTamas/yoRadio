@@ -3,7 +3,7 @@
  * libhelix_HMP3DECODER
  *
  *  Created on: 26.10.2018
- *  Updated on: 14.02.2026
+ *  Updated on: 16.07.2026
  */
 #include "mp3_decoder.h"
 
@@ -19,10 +19,9 @@ bool MP3Decoder::init() {
     m_IMDCTInfo.alloc("m_IMDCTInfo");
     m_SubbandInfo.alloc("m_SubbandInfo");
     m_MP3FrameInfo.alloc("m_MP3FrameInfo");
-    m_out16.alloc_array(4608 * 2, "m_out16");
 
     if (!m_MP3DecInfo.valid() || !m_FrameHeader.valid() || !m_SideInfo.valid() || !m_ScaleFactorJS.valid() || !m_HuffmanInfo.valid() || !m_DequantInfo.valid() || !m_IMDCTInfo.valid() ||
-        !m_SubbandInfo.valid() || !m_MP3FrameInfo.valid() || !m_out16.valid()) {
+        !m_SubbandInfo.valid() || !m_MP3FrameInfo.valid()) {
         reset();
         MP3_LOG_ERROR("not enough memory to allocate mp3decoder buffers");
         return false;
@@ -43,7 +42,6 @@ void MP3Decoder::reset() {
     m_SubbandInfo.reset();
     m_MP3FrameInfo.reset();
     m_mpeg_version_str.reset();
-    m_out16.reset();
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 void MP3Decoder::clear() {
@@ -58,7 +56,6 @@ void MP3Decoder::clear() {
     m_SubbandInfo.clear();
     m_MP3FrameInfo.clear();
     m_mpeg_version_str.clear();
-    m_out16.clear();
     memset(&m_SFBandTable, 0, sizeof(SFBandTable_t));                                         // Clear SFBandTable
     memset(&m_ScaleFactorInfoSub, 0, sizeof(ScaleFactorInfoSub_t) * (MAX_NGRAN * MAX_NCHAN)); // Clear ScaleFactorInfo
     memset(&m_CriticalBandInfo, 0, sizeof(CriticalBandInfo_t) * MAX_NCHAN);                   // Clear CriticalBandInfo
@@ -68,7 +65,7 @@ void MP3Decoder::clear() {
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 bool MP3Decoder::isValid() {
     if (!m_MP3DecInfo.valid() || !m_FrameHeader.valid() || !m_SideInfo.valid() || !m_ScaleFactorJS.valid() || !m_HuffmanInfo.valid() || !m_DequantInfo.valid() || !m_IMDCTInfo.valid() ||
-        !m_SubbandInfo.valid() || !m_MP3FrameInfo.valid() || !m_out16.valid()) {
+        !m_SubbandInfo.valid() || !m_MP3FrameInfo.valid()) {
         return false;
     }
     return true;
@@ -617,28 +614,27 @@ int32_t MP3Decoder::findSyncWord(uint8_t* buf, int32_t nBytes) {
 
         // Gültigkeitsprüfungen
         if (header_info->mpeg_version == 1) { // Reserved
-            MP3_LOG_DEBUG("Reserved MPEG version\n");
+            MP3_LOG_DEBUG("Reserved MPEG version");
             return false;
         }
         if (header_info->layer == 0) { // Reserved
-            MP3_LOG_DEBUG("Reserved Layer\n");
+            MP3_LOG_DEBUG("Reserved Layer");
             return false;
         }
         // Modified part: Support for Layer II and Layer III
         if (header_info->layer != 1 && header_info->layer != 2 && header_info->layer != 3) { // Allow Layer I (3) Layer II (2) and Layer III (1)
-            printf("\n");
-            for (int i = 0; i < 10; i++) printf("0x%02x ", header_data[i]);
-            printf("\n"); // Use header_data instead of buf
-            MP3_LOG_DEBUG("Not Layer I or II or III\n");
+            // MP3_LOG_WARN("");
+            // for (int i = 0; i < 10; i++) MP3_LOG_WARN("0x{:02X} ", header_data[i]);
+            MP3_LOG_ERROR("Not Layer I or II or III");
             return false;
         }
 
         if (header_info->bitrate_idx == 0 || header_info->bitrate_idx == 15) { // Invalid bit rate
-            MP3_LOG_DEBUG("Invalid bitrate index\n");
+            MP3_LOG_DEBUG("Invalid bitrate index");
             return false;
         }
         if (header_info->sample_rate_idx == 3) { // Invalid sampling frequency
-            MP3_LOG_DEBUG("Invalid sampling rate index\n");
+            MP3_LOG_DEBUG("Invalid sampling rate index");
             return false;
         }
 
@@ -677,7 +673,7 @@ int32_t MP3Decoder::findSyncWord(uint8_t* buf, int32_t nBytes) {
         }
 
         if (bitrate_kbps == 0 || sample_rate_hz == 0) {
-            MP3_LOG_DEBUG("Could not determine valid bitrate or sample rate\n");
+            MP3_LOG_DEBUG("Could not determine valid bitrate or sample rate");
             return false;
         }
 
@@ -715,7 +711,7 @@ int32_t MP3Decoder::findSyncWord(uint8_t* buf, int32_t nBytes) {
         }
 
         if (header_info->frame_length == 0) {
-            MP3_LOG_DEBUG("Calculated frame length is zero\n");
+            MP3_LOG_DEBUG("Calculated frame length is zero");
             return false;
         }
         header_info->sample_rate_hz = sample_rate_hz;
@@ -766,7 +762,7 @@ int32_t MP3Decoder::findSyncWord(uint8_t* buf, int32_t nBytes) {
         int32_t sync_offset = findSync(buf, current_pos, nBytes);
 
         if (sync_offset == -1) {
-            MP3_LOG_DEBUG("No syncword found in remaining buffer\n");
+            MP3_LOG_DEBUG("No syncword found in remaining buffer");
             return -1; // No more syncword found
         }
 
@@ -774,7 +770,7 @@ int32_t MP3Decoder::findSyncWord(uint8_t* buf, int32_t nBytes) {
         nBytes -= sync_offset;
 
         if (nBytes < mp3FHsize) {
-            MP3_LOG_DEBUG("Not enough bytes for a full header after syncword\n");
+            MP3_LOG_DEBUG("Not enough bytes for a full header after syncword");
             return -1; // Not enough data for a full header
         }
 
@@ -786,7 +782,7 @@ int32_t MP3Decoder::findSyncWord(uint8_t* buf, int32_t nBytes) {
                 Mp3FrameHeader_sync_t next_header;
                 if (((buf[current_pos + header.frame_length] == SYNCWORDH) && ((buf[current_pos + header.frame_length + 1] & SYNCWORDL) == SYNCWORDL)) &&
                     parseMp3Header(&buf[current_pos + header.frame_length], &next_header)) {
-                    // MP3_LOG_DEBUG("Found reliable MP3 frame at pos: %d, length: %lu\n", current_pos, header.frame_length);
+                    // MP3_LOG_DEBUG("Found reliable MP3 frame at pos: {}, length: {}", current_pos, header.frame_length);
 
                     // s_samplerate   = header.sample_rate_hz; // (suppose in the structure available)
                     // s_bitRate      = header.bitrate_kbps;   // (suppose in the structure available)
@@ -930,7 +926,7 @@ uint32_t MP3Decoder::getOutputSamples() {
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 const char* MP3Decoder::arg1() {
     m_mpeg_version_str.assign(mpeg_version_table[m_MP3FrameInfo->version]); // 0: MPEG-2.5, 1: Reserviert, 2: MPEG-2 (ISO/IEC 13818-3), 3: MPEG-1 (ISO/IEC 11172-3)
-    m_mpeg_version_str.appendf(" %s", layer_table[m_MP3FrameInfo->layer]);
+    m_mpeg_version_str.appendf(" {}", layer_table[m_MP3FrameInfo->layer]);
     return m_mpeg_version_str.get();
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -1061,15 +1057,17 @@ int32_t MP3Decoder::IsLikelyRealFrame(const uint8_t* p, int32_t bytesLeft) {
     if (frameLen <= 0 || frameLen > bytesLeft) return -frameLen; // Fake frame
 
     // 2) Hard limits
-    if (frameLen < 96 || frameLen > 2880) return -frameLen; // is fake
+    if (frameLen > 2880) return -frameLen; // is fake
 
     // 3) Check next header
     const uint8_t* next = p + frameLen;
-    if (bytesLeft >= frameLen + 4 && next[0] == 0xFF && (next[1] & 0xE0) == 0xE0) {
-        return frameLen; // echtes Frame
+    if (bytesLeft == frameLen) {
+        return frameLen; // letzter Frame der Datei
     }
 
-    return -frameLen; // Fakeframe
+    if (bytesLeft >= frameLen + 4 && next[0] == 0xFF && (next[1] & 0xE0) == 0xE0) { return frameLen; }
+
+    return -frameLen;
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 /*
@@ -1093,6 +1091,7 @@ int32_t MP3Decoder::IsLikelyRealFrame(const uint8_t* p, int32_t bytesLeft) {
  */
 
 int32_t MP3Decoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) {
+    int16_t* pcm16 = (int16_t*)outbuf;
 
     // Skip fake frames
     int frameLen = IsLikelyRealFrame(inbuf, *bytesLeft);
@@ -1101,19 +1100,21 @@ int32_t MP3Decoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) 
             MP3_LOG_DEBUG("APETAGEX gefunden");
             uint32_t version = inbuf[8] | (inbuf[9] << 8) | (inbuf[10] << 16) | (inbuf[11] << 24);
             uint32_t size = inbuf[12] | (inbuf[13] << 8) | (inbuf[14] << 16) | (inbuf[15] << 24);
-            MP3_LOG_DEBUG("version %i size %i", version, size);
+            MP3_LOG_DEBUG("version {} size {}", version, size);
             *bytesLeft -= min(*bytesLeft, (int32_t)size);
             return MP3_NEXT_FRAME;
         }
     }
 
-    if (m_invalid_frame.start == true && m_invalid_frame.timer + 3000 > millis()) m_invalid_frame.start = false;
+    // (MB) bylo "timer + 3000 > millis()" (odwrocone): pojedyncze zle ramki sumowaly sie przez caly strumien
+    // i po ~6 dawaly MP3_NEED_RESTART. Teraz okno 3 s od pierwszej zlej ramki (odporne na przekrecenie millis()).
+    if (m_invalid_frame.start == true && (uint32_t)(millis() - m_invalid_frame.timer) > 3000) m_invalid_frame.start = false;
 
     if (frameLen <= 0) {
         int skip = abs(frameLen);
         if (skip > 0 && skip <= *bytesLeft) {
             *bytesLeft -= skip;
-            MP3_LOG_DEBUG("Fakeframe, size %i", abs(frameLen));
+            MP3_LOG_DEBUG("Fakeframe, size {}", abs(frameLen));
 
             if (m_invalid_frame.start == false) { // fake frames control
                 m_invalid_frame.start = true;
@@ -1152,7 +1153,7 @@ int32_t MP3Decoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) 
     /* unpack side info */
     siBytes = UnpackSideInfo(inbuf);
     if (siBytes < 0) {
-        MP3ClearBadFrame(m_out16.get());
+        MP3ClearBadFrame(pcm16);
         MP3_LOG_ERROR("MP3 invalid sideinfo");
         return MP3_ERR;
     }
@@ -1166,7 +1167,7 @@ int32_t MP3Decoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) 
             m_MP3DecInfo->freeBitrateFlag = 1;
             m_MP3DecInfo->freeBitrateSlots = MP3FindFreeSync(inbuf, inbuf - fhBytes - siBytes, *bytesLeft);
             if (m_MP3DecInfo->freeBitrateSlots < 0) {
-                MP3ClearBadFrame(m_out16.get());
+                MP3ClearBadFrame(pcm16);
                 m_MP3DecInfo->freeBitrateFlag = 0;
                 MP3_LOG_ERROR("MP3, ca'nt find free bitrate slot");
                 return MP3_ERR;
@@ -1178,7 +1179,7 @@ int32_t MP3Decoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) 
     }
 
     if (m_MP3DecInfo->nSlots > *bytesLeft) {
-        MP3ClearBadFrame(m_out16.get());
+        MP3ClearBadFrame(pcm16);
         MP3_LOG_DEBUG("MP3, indata underflow");
         return MP3_MAIN_DATA_UNDERFLOW;
     }
@@ -1202,7 +1203,7 @@ int32_t MP3Decoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) 
         inbuf += m_MP3DecInfo->nSlots;
         *bytesLeft -= (m_MP3DecInfo->nSlots);
         if (underflowCounter < 4) { return MP3_NONE; }
-        MP3ClearBadFrame(m_out16.get());
+        MP3ClearBadFrame(pcm16);
         MP3_LOG_DEBUG("MP3, maindata underflow");
         return MP3_NONE;
     }
@@ -1222,7 +1223,7 @@ int32_t MP3Decoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) 
             mainBits -= sfBlockBits;
 
             if (offset < 0 || mainBits < huffBlockBits) {
-                MP3ClearBadFrame(m_out16.get());
+                MP3ClearBadFrame(pcm16);
                 MP3_LOG_ERROR("MP3, invalid scalefact");
                 return MP3_ERR;
             }
@@ -1230,7 +1231,7 @@ int32_t MP3Decoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) 
             prevBitOffset = bitOffset;
             offset = DecodeHuffman(mainPtr, &bitOffset, huffBlockBits, gr, ch);
             if (offset < 0) {
-                MP3ClearBadFrame(m_out16.get());
+                MP3ClearBadFrame(pcm16);
                 MP3_LOG_ERROR("MP3, invalid Huffman code words");
                 return MP3_ERR;
             }
@@ -1239,7 +1240,7 @@ int32_t MP3Decoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) 
         }
         /* dequantize coefficients, decode stereo, reorder int16_t blocks */
         if (MP3Dequantize(gr) < 0) {
-            MP3ClearBadFrame(m_out16.get());
+            MP3ClearBadFrame(pcm16);
             MP3_LOG_ERROR("MP3, invalid dequantize coefficients");
             return MP3_ERR;
         }
@@ -1247,14 +1248,14 @@ int32_t MP3Decoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) 
         /* alias reduction, inverse MDCT, overlap-add, frequency inversion */
         for (ch = 0; ch < m_MP3DecInfo->nChans; ch++) {
             if (IMDCT(gr, ch) < 0) {
-                MP3ClearBadFrame(m_out16.get());
+                MP3ClearBadFrame(pcm16);
                 MP3_LOG_ERROR("MP3, invalid inverse MDCT");
                 return MP3_ERR;
             }
         }
         /* subband transform - if stereo, interleaves pcm LRLRLR */
-        if (Subband(m_out16.get() + gr * m_MP3DecInfo->nGranSamps * m_MP3DecInfo->nChans) < 0) {
-            MP3ClearBadFrame(m_out16.get());
+        if (Subband(pcm16 + gr * m_MP3DecInfo->nGranSamps * m_MP3DecInfo->nChans) < 0) {
+            MP3ClearBadFrame(pcm16);
             MP3_LOG_ERROR("MP3, invalid subband");
             return MP3_ERR;
         }
@@ -1262,14 +1263,17 @@ int32_t MP3Decoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) 
     MP3GetLastFrameInfo();
 
     if (m_MP3FrameInfo->nChans == 1) {
-        for (int i = 0; i < m_MP3FrameInfo->outputSamps; i++) {
-            outbuf[i * 2] = m_out16[i] << 16;
-            outbuf[i * 2 + 1] = m_out16[i] << 16;
+        for (int i = m_MP3FrameInfo->outputSamps - 1; i >= 0; i--) {
+            int32_t sample = ((int32_t)pcm16[i]) << 16;
+            outbuf[i * 2] = sample;
+            outbuf[i * 2 + 1] = sample;
         }
     }
 
     if (m_MP3FrameInfo->nChans == 2) {
-        for (int i = 0; i < m_MP3FrameInfo->outputSamps * 2; i++) { outbuf[i] = m_out16[i] << 16; }
+        for (int i = m_MP3FrameInfo->outputSamps * 2 - 1; i >= 0; i--) {
+            outbuf[i] = ((int32_t)pcm16[i]) << 16;
+        }
     }
 
     return MP3_NONE;
@@ -3568,7 +3572,7 @@ void MP3Decoder::PolyphaseStereo(int16_t* pcm, int32_t* vbuf, const uint32_t* co
  */
 int MP3Decoder::MP3_AnalyzeFrame(const uint8_t* frame_data, size_t frame_len) {
     if (frame_len < 4) {
-        MP3_LOG_ERROR("Error: Frame data too short for header (need 4 bytes, got %zu).\n", frame_len);
+        MP3_LOG_ERROR("Error: Frame data too short for header (need 4 bytes, got {}).", frame_len);
         return -3; // Frame too short for header
     }
 
@@ -3605,7 +3609,7 @@ int MP3Decoder::MP3_AnalyzeFrame(const uint8_t* frame_data, size_t frame_len) {
     // MPEG 2.5 Layer III often uses 12 bits (0xfff), other 11 bits (0xffe)
     // simple check: data [0] == 0xff and (data [1] & 0xe0) == 0xe0
     if (!(frame_data[0] == 0xFF && (frame_data[1] & 0xE0) == 0xE0)) {
-        MP3_LOG_ERROR("Error: Invalid MP3 sync word.\n");
+        MP3_LOG_ERROR("Error: Invalid MP3 sync word.");
         return -4;
     }
 
@@ -3632,14 +3636,14 @@ int MP3Decoder::MP3_AnalyzeFrame(const uint8_t* frame_data, size_t frame_len) {
     uint8_t channel_mode = (header >> 6) & 0x03;
 
     // Debug output(optional)
-    // MP3_LOG_DEBUG("MPEG Version ID raw: %u\n", mpeg_version_id);
-    // MP3_LOG_DEBUG("Layer Description raw: %u\n", layer_description);
-    // MP3_LOG_DEBUG("Protection Bit: %u\n", protection_bit);
-    // MP3_LOG_DEBUG("Channel Mode raw: %u\n", channel_mode);
+    // MP3_LOG_DEBUG("MPEG Version ID raw: {}", mpeg_version_id);
+    // MP3_LOG_DEBUG("Layer Description raw: {}", layer_description);
+    // MP3_LOG_DEBUG("Protection Bit: {}", protection_bit);
+    // MP3_LOG_DEBUG("Channel Mode raw: {}", channel_mode);
 
     // --- 2. Check whether it is Layer III ---
     if (layer_description != LAYER_III) {
-        // fprintf(stderr, "Info: Not an MPEG Layer III frame (Layer: %u).\n", layer_description);
+        // MP3_LOG_DEBUG("Info: Not an MPEG Layer III frame (Layer: {}).", layer_description);
         return -1; // no Layer III
     }
 
@@ -3669,20 +3673,20 @@ int MP3Decoder::MP3_AnalyzeFrame(const uint8_t* frame_data, size_t frame_len) {
             side_info_size = 17; // Stereo, Joint Stereo, Dual Channel
         }
     } else {
-        fprintf(stderr, "Error: Reserved or unknown MPEG version ID: %u.\n", mpeg_version_id);
+        MP3_LOG_ERROR("Error: Reserved or unknown MPEG version ID: {}", mpeg_version_id);
         return -2; // Unknown/reserved MPEG version
     }
 
     // ensure that the frame is long enough for the side information
     // We need at least 2 bytes of the side info for Main_data_begin
     if (frame_len < (size_t)(side_info_offset + 2)) {
-        fprintf(stderr, "Error: Frame data too short for side information (need %d bytes, got %zu).\n", side_info_offset + 2, frame_len);
+        MP3_LOG_ERROR("Error: Frame data too short for side information (need {} bytes, got {}).", side_info_offset + 2, frame_len);
         return -3;
     }
     // (optional) Check whether the entire Side Information is available
     /*
     if (frame_len < (size_t)(side_info_offset + side_info_size)) {
-        fprintf(stderr, "Warning: Frame data might be too short for full side information (expected %d, got %zu available after header/CRC).\n", side_info_size, frame_len - side_info_offset);
+        MP3_LOG_ERROR("Warning: Frame data might be too short for full side information (expected {}, got {} available after header/CRC).", side_info_size, frame_len - side_info_offset);
         // Fortfahren, da main_data_begin am Anfang ist, aber es ist ein Hinweis
     }
     */

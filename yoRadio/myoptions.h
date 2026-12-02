@@ -39,15 +39,15 @@ Supported languages: HU, PL, NL, GR, DE (UA Local/namedays/namedays_UA.h is not 
 // #define HTTP_PASS ""               /* HTTP basic authentication password */
 
 /*----- LCD DISPLAY -----*/
-//#define DSP_MODEL DSP_ILI9488
-// #define DSP_MODEL DSP_ILI9341
-// #define DSP_MODEL DSP_ST7796
+//#define DSP_MODEL DSP_ILI9341    // 320x240
+#define DSP_MODEL DSP_ILI9488      // 480x320
+//#define DSP_MODEL DSP_ST7796     // 480x320
 
 /*----- OLED DISPLAY -----*/
- #define DSP_MODEL      DSP_SSD1322
+// #define DSP_MODEL      DSP_SSD1322
 
 /*----- DISPLAY PIN SETS -----*/
-#define TFT_DC         9
+#define TFT_DC         16
 #define TFT_CS         10
 #define TFT_RST        -1
 #define BRIGHTNESS_PIN 14
@@ -58,8 +58,8 @@ Supported languages: HU, PL, NL, GR, DE (UA Local/namedays/namedays_UA.h is not 
 */
 
 /*----- Touch ISP -----*/
-// #define TS_MODEL TS_MODEL_XPT2046
-// #define TS_CS    3
+ #define TS_MODEL TS_MODEL_XPT2046
+ #define TS_CS    18
 
 /*----- Touch I2C -----*/
 // #define TS_MODEL TS_MODEL_FT6X36
@@ -76,35 +76,37 @@ Supported languages: HU, PL, NL, GR, DE (UA Local/namedays/namedays_UA.h is not 
 // #define NEXTION_TX			16
 
 /*----- PCM5102A  DAC -----*/
-#define I2S_DOUT 4
-#define I2S_BCLK 5
-#define I2S_LRC  6
+#define I2S_DOUT 5
+#define I2S_BCLK 6
+#define I2S_LRC  4
 
 /*----- ENCODER 1 ------*/
-#define ENC_BTNR 41 // S2
-#define ENC_BTNL 40 // S1
-#define ENC_BTNB 39 // KEY
-// #define ENC_INTERNALPULLUP		true
+#define ENC_BTNL 39 // S1
+#define ENC_BTNR 38 // S2
+#define ENC_BTNB 21 // KEY
+//#define ENC_INTERNALPULLUP	true
+//#define ENC_HALFQUARD true
 
 /*----- ENCODER 2 -----*/
-#define ENC2_BTNR 47 // S2
-#define ENC2_BTNL 48 // S1
-#define ENC2_BTNB 21 // KEY
-// #define ENC2_INTERNALPULLUP	true
+#define ENC2_BTNL 47 // S1
+#define ENC2_BTNR 20 // S2
+#define ENC2_BTNB 19 // KEY
+//#define ENC2_INTERNALPULLUP	true
+//#define ENC2_HALFQUARD       true
 
 /*----- CLOCK MODUL RTC DS3132 -----*/
-// #define RTC_SCL			     7
-// #define RTC_SDA			     8
-// #define RTC_MODULE DS3231
+#define RTC_SDA			     8
+#define RTC_SCL			     9
+#define RTC_MODULE DS3231
 
 /*----- REMOTE CONTROL INFRARED RECEIVER -----*/
-/*----- Alvásból ébresztéshez a GPIO 2 -őt kell használni, mert a GPIO 38 nem RTC pin. A PCB-n át kell kötni! -----*/
-/*----- To wake from sleep, you must use GPIO 2, because GPIO 38 is not an RTC pin. It must be connected via the PCB! -----*/
-// #define IR_PIN 2  //38
+/*----- Alvásból ébresztéshez a GPIO 2 -őt kell használni -----*/
+/*----- To wake from sleep, you must use GPIO 2 -----*/
+#define IR_PIN 2
 
 /*----- SD CARD -----*/
-// #define SDC_CS     18
-// #define SDSPISPEED 4000000 /* 4MHz - Slower speed to prevent display flicker on shared SPI bus */
+ #define SDC_CS     3
+ #define SDSPISPEED 4000000 /* 4MHz - Slower speed to prevent display flicker on shared SPI bus */
 
 /*----- Színes kijelzőn szürkeárnyalatos képet jelenít meg. -----*/
 /*----- The color display displays a grayscale image -----*/
@@ -133,11 +135,11 @@ Supported languages: HU, PL, NL, GR, DE (UA Local/namedays/namedays_UA.h is not 
 
 /*----- Ezzel a beállítással a teljes időjárás jelentés megjelenik. -----*/
 /*----- With this setting, the full weather report is displayed. -----*/
-// #define EXT_WEATHER  true
+#define EXT_WEATHER  true
 
 /*----- Ezzel a beállítással a szél sebessége km/h lesz. -----*/
 /*----- With this setting, the wind speed will be km/h. -----*/
-// #define WIND_SPEED_IN_KMH
+#define WIND_SPEED_IN_KMH
 
 /*----- A VU méter két fajta kijelzési módot támogat.
 BOOMBOX_STYLE stílusa, amikor középről két oldalra leng ki a kijelző. Azt itt tudod beállítani.
@@ -202,6 +204,6 @@ When music is not playing (stopped or volume is 0), the pin is set to LOW. This 
 // #define dlnaHost "192.168.1.200"
 // #define dlnaIDX  21
 
-//#define POWER_LED 38      // Button LED pin (will be turned on when player is on)
+#define POWER_LED 15      // Button LED pin (will be turned on when player is on)
 
 #endif // myoptions_h

@@ -408,8 +408,10 @@ void VuWidget::_draw() {
     // Minimális érték a kezdeti számításokhoz.
     if (config.vuRefLevel < 50) { config.vuRefLevel = 50; }
     // VU értéket pixel pozícióra skalázás
-    uint16_t vuLpx = map(vuLeft, 0, config.vuRefLevel, 0, _bands.width);
-    uint16_t vuRpx = map(vuRight, 0, config.vuRefLevel, 0, _bands.width);
+    // A vuRefLevel-t más task is csökkentheti, ezért a map() eredménye túlléphet a sáv szélességén.
+    // OLED-nél közvetlenül a kijelzőre rajzolunk, így a törlési területen kívüli pixelek örökre ottmaradnának.
+    uint16_t vuLpx = constrain(map(vuLeft, 0, config.vuRefLevel, 0, _bands.width), 0, (long)_bands.width);
+    uint16_t vuRpx = constrain(map(vuRight, 0, config.vuRefLevel, 0, _bands.width), 0, (long)_bands.width);
     bool     played = player.isRunning();
     if (played) {
         // BAL csatorna
@@ -519,8 +521,8 @@ void VuWidget::_draw() {
         // --- VU méretezés ---
         uint8_t  ledWidth = (dimension / _bands.perheight) - _bands.vspace;
         uint16_t step = dimension / _bands.perheight; // step pixelben
-        uint16_t litCountL = measLpx / step;
-        uint16_t litCountR = measRpx / step;
+        uint16_t litCountL = constrain(measLpx / step, 0, (int)_bands.perheight);
+        uint16_t litCountR = constrain(measRpx / step, 0, (int)_bands.perheight);
         #ifdef DSP_OLED
         if (played) {
             if (litCountL == 0) { litCountL = 1; }

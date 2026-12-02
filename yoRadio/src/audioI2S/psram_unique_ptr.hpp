@@ -2,12 +2,15 @@
 
 #include "Arduino.h"
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #ifndef PS_PTR_CLASS
     #define PS_PTR_CLASS 1
@@ -380,25 +383,30 @@ class ps_ptr {
     // buf.get()[2] = 4.5;
     // printf("%f\n", buf.get()[2]);
 
-    void copy_from(const T* src, std::size_t count) {
-        std::size_t bytes = (count + 1) * sizeof(T); // +1 For zero terminator
-        alloc(bytes);
-        if (mem && src) {
-            std::memcpy(mem.get(), src, count * sizeof(T));
-            mem.get()[count] = '\0'; // Zero
+    template <typename U>
+        requires(sizeof(U) == sizeof(T))
+    void copy_from(const U* src, std::size_t count, bool zeroTerminate = true) {
+        if (!src) {
+            log_e("arg. is null");
+            return;
         }
+        std::size_t elements = count + (zeroTerminate ? 1 : 0);
+        alloc(elements * sizeof(T));
+        if (!mem) return;
+        std::memcpy(mem.get(), src, count * sizeof(T));
+        if (zeroTerminate) mem.get()[count] = T{};
     }
 
-    size_t copy_from(const T* src) { // for strings
-        if (src == nullptr) {
+    template <typename U>
+        requires(std::is_same_v<T, char> && (std::is_same_v<U, char> || std::is_same_v<U, uint8_t>))
+    size_t copy_from(const U* src) {
+        if (!src) {
             log_e("arg. is null");
             return 0;
         }
-        std::size_t count = std::strlen(src) + 1;
-        std::size_t bytes = count * sizeof(T);
-        alloc(bytes);
-        if (mem && src) { std::memcpy(mem.get(), src, bytes); }
-        return bytes;
+        std::size_t len = std::strlen(reinterpret_cast<const char*>(src));
+        copy_from(src, len);
+        return len + 1;
     }
     // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
     // 📌📌📌  C O P Y _ F R O M _ U T F 1 6   📌📌📌
@@ -408,13 +416,10 @@ class ps_ptr {
     // is UTF-16LE and will converted to: "Little London Girl"
     // UTF-16LE and UTF-16BE is often found in ID3 header
 
-    #include <cstdint>
-    #include <cstring>
-    #include <stdexcept>
-    #include <vector>
-
     // convert UTF-16 to UTF-8 and stop at zero terminator
-    size_t copy_from_utf16(const uint8_t* src, bool is_big_endian = false) {
+    template <typename U>
+        requires(std::is_same_v<U, char> || std::is_same_v<U, uint8_t>)
+    size_t copy_from_utf16(const U* src, bool is_big_endian = false) {
         if (!src) {
             log_e("arg. is null");
             return 0;
@@ -491,13 +496,7 @@ class ps_ptr {
             }
         }
 
-        // Nullterminator hinzufügen
-        out.push_back('\0');
-
-        // Speicher allozieren und kopieren
-        std::size_t bytes = out.size();
-        alloc(bytes);
-        std::memcpy(mem.get(), out.data(), bytes);
+        assign_vector(out);
         return i;
     }
 
@@ -506,7 +505,9 @@ class ps_ptr {
     // convert ISO 8859-1 to UTF-8 and stop at zero terminator
     // 0x48 0x65 0x6C 0x6C 0x6F 0x20 0xC3 0xA4 0x62 0x63 0x00  -> "Hello äbc"
 
-    size_t copy_from_iso8859_1(const uint8_t* src) {
+    template <typename U>
+        requires(sizeof(U) == 1)
+    size_t copy_from_iso8859_1(const U* src) {
         if (!src) {
             log_e("arg. is null");
             return 0;
@@ -531,13 +532,7 @@ class ps_ptr {
             i++;
         }
 
-        // add zero terminator
-        out.push_back('\0');
-
-        // allocate and copy memory
-        std::size_t bytes = out.size();
-        alloc(bytes);
-        std::memcpy(mem.get(), out.data(), bytes);
+        assign_vector(out);
         return i;
     }
     // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -594,6 +589,11 @@ class ps_ptr {
     void clone_from(const ps_ptr<T>& other) {
         if (!other.valid() || other.size() == 0) {
             reset();
+            return;
+        }
+
+        if constexpr (std::is_same_v<T, char>) {
+            assign(other.get());
             return;
         }
 
@@ -739,6 +739,14 @@ class ps_ptr {
 
         mem.get()[length++] = c;
         mem.get()[length] = '\0';
+    }
+    // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+    // 📌📌📌  A S S I G N _ V E C T O R  📌📌📌
+    // append individual characters
+    void assign_vector(std::vector<char>& out) {
+        out.push_back('\0');
+        alloc(out.size());
+        if (mem) std::memcpy(mem.get(), out.data(), out.size());
     }
     // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
     // 📌📌📌  L E N G T H   📌📌📌
@@ -889,215 +897,93 @@ class ps_ptr {
     // 📌📌📌  A S S I G N F   📌📌📌
 
     // ps_ptr<char> message;
-    // message.assignf("Code %d, Modul %s", 404, "Network");
+    // message.assignf("Code {}, Modul {}", 404, "Network");
     // printf("%s\n", message.get());  // → Error: Code 404, Modul Network
+    // e.g. {}, {:02}, {:04X}, {:.2f}, {:20}, {:-20}
+    // assignf("v={:02} hex={:04X} pi={:.2f}", 7, 0xAF, 3.14159); --> v=07 hex=00AF pi=3.14
+    // bool --> true or false
 
-    // onli activate if T = char
-    template <typename U = T>
+    template <typename U = T, typename... Args>
         requires std::is_same_v<U, char>
-    void assignf(const char* fmt, ...) {
+    void assignf(const char* fmt, Args&&... args) {
+
         if (!fmt) return;
-        // Formatierte Länge berechnen
-        va_list args;
-        va_start(args, fmt);
-        va_list args_copy;
-        va_copy(args_copy, args);
-        int fmt_len = vsnprintf(nullptr, 0, fmt, args_copy);
-        va_end(args_copy);
 
-        if (fmt_len < 0) {
-            va_end(args);
+        constexpr size_t arg_count = sizeof...(Args);
+
+        size_t placeholder_count = count_placeholders(fmt);
+
+        if (placeholder_count != arg_count) {
+            printf("assignf(): \033[31m placeholder mismatch (expected %zu, got %zu), content: '%s' \033[0m\n", placeholder_count, arg_count, fmt);
             return;
         }
 
-        std::size_t new_len = static_cast<std::size_t>(fmt_len) + 1;
+        std::string tmp;
 
-        // share previous memory and new allocates
+        format_append(tmp, fmt, std::forward<Args>(args)...);
+
         reset();
-        alloc(new_len);
+
+        alloc(tmp.size() + 1);
+
         if (!mem) {
-            printf("OOM: assignf() failed for %zu bytes\n", new_len);
-            va_end(args);
+            printf("OOM: assignf() failed for %zu bytes\n", tmp.size() + 1);
             return;
         }
 
-        // write formatted text
-        vsnprintf(static_cast<char*>(mem.get()), new_len, fmt, args);
-        va_end(args);
-        allocated_size = fmt_len;
+        memcpy(mem.get(), tmp.c_str(), tmp.size() + 1);
+
+        allocated_size = tmp.size();
     }
+
     // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
     // 📌📌📌  A P P E N D F   📌📌📌
 
     // ps_ptr<char> message;
     // message.assign("Error: ");
-    // message.appendf("Code %d, Modul %s", 404, "Network");
+    // message.appendf("Code {}, Modul {}", 404, "Network");
     // printf("%s\n", message.get());  // → Error: Code 404, Modul Network
 
-    // Nur aktivieren, wenn T = char
+    // only activate if T = char
 
-    template <typename... Args> void appendf(const char* fmt, Args&&... args) {
-        if (!fmt) return;
-        int add_len = std::snprintf(nullptr, 0, fmt, std::forward<Args>(args)...);
-        if (add_len < 0) return;
-
-        std::size_t old_len = mem ? std::strlen(mem.get()) : 0;
-        std::size_t new_len = old_len + add_len + 1;
-
-        char* old_data = static_cast<char*>(mem.release());
-        reset();
-        alloc(new_len);
-
-        if (!mem) {
-            printf("OOM: appendf() failed for %zu bytes\n", new_len);
-            if (old_data) free(old_data);
-            return;
-        }
-
-        if (old_data) {
-            std::memcpy(mem.get(), old_data, old_len);
-            free(old_data);
-        }
-
-        std::snprintf(mem.get() + old_len, new_len - old_len, fmt, std::forward<Args>(args)...);
-    }
-    // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-    // 📌📌📌  A P P E N D F _ V A  📌📌📌
-
-    // void vPrint(const char* fmt, ...) {
-    //     ps_ptr<char> myLog;
-    //     va_list args;
-    //     va_start(args, fmt);
-    //     myLog.appendf_va(fmt, args);  // <-
-    //     va_end(args);
-    //     printf(myLog.c_get());
-    // }
-    // vPrint("Hallo %i", 19);
-
-    //---------------------------------------------------------------------------------------------------
-    static int safe_vsnprintf(char* buf, size_t size, const char* fmt, va_list args) {
-        va_list args_copy;
-        va_copy(args_copy, args);
-
-        // Ergebnis wird hier reingeschrieben
-        int total_written = 0;
-
-        const char* p = fmt;
-        while (*p) {
-            if (*p == '%') {
-                [[maybe_unused]] const char* start = p++;
-                if (*p == '%') {
-                    // Escaped "%%"
-                    if (total_written < (int)size) {
-                        if (buf) buf[total_written] = '%';
-                    }
-                    total_written++;
-                    p++;
-                    continue;
-                }
-
-                // collect complete format tokens now(e.g. "%02d", "%-15.8s" ...)
-                char  fmt_token[64];
-                char* f = fmt_token;
-                *f++ = '%';
-                while (*p && !strchr("diuoxXfFeEgGaAcspn%", *p)) { *f++ = *p++; }
-                if (*p) *f++ = *p++;
-                *f = '\0';
-
-                if (fmt_token[std::strlen(fmt_token) - 1] == 's') {
-                    // String-Argument abfangen
-                    char* s = va_arg(args_copy, char*);
-                    if (!s) s = (char*)"(null)";
-                    int n = snprintf(buf ? buf + total_written : nullptr, size > (size_t)total_written ? size - total_written : 0, fmt_token, s);
-                    if (n < 0) {
-                        va_end(args_copy);
-                        return n;
-                    }
-                    total_written += n;
-                } else {
-                    // alle anderen Typen → normal weitergeben
-                    va_list tmp;
-                    va_copy(tmp, args_copy);
-                    int n = vsnprintf(buf ? buf + total_written : nullptr, size > (size_t)total_written ? size - total_written : 0, fmt_token, tmp);
-                    va_end(tmp);
-                    if (n < 0) {
-                        va_end(args_copy);
-                        return n;
-                    }
-                    total_written += n;
-
-                    // verbrauchte Argumente aus args_copy ziehen
-                    switch (fmt_token[std::strlen(fmt_token) - 1]) {
-                        case 'd':
-                        case 'i':
-                        case 'u':
-                        case 'o':
-                        case 'x':
-                        case 'X': (void)va_arg(args_copy, int); break;
-                        case 'f':
-                        case 'F':
-                        case 'e':
-                        case 'E':
-                        case 'g':
-                        case 'G':
-                        case 'a':
-                        case 'A': (void)va_arg(args_copy, double); break;
-                        case 'c': (void)va_arg(args_copy, int); break;
-                        case 'p': (void)va_arg(args_copy, void*); break;
-                        case 'n': (void)va_arg(args_copy, int*); break;
-                    }
-                }
-            } else {
-                // normales Zeichen kopieren
-                if (total_written < (int)size) {
-                    if (buf) buf[total_written] = *p;
-                }
-                total_written++;
-                p++;
-            }
-        }
-
-        // Nullterminierung falls Platz
-        if (buf && total_written < (int)size) {
-            buf[total_written] = '\0';
-        } else if (buf && size > 0) {
-            buf[size - 1] = '\0';
-        }
-
-        va_end(args_copy);
-        return total_written;
-    }
-    //----------------------------------------------------------------------------------------------------
-
-    template <typename U = T>
+    template <typename U = T, typename... Args>
         requires std::is_same_v<U, char>
-    void appendf_va(const char* fmt, va_list& args) {
+    void appendf(const char* fmt, Args&&... args) {
         if (!fmt) return;
-        // determine the length of the format (requires copy of args!)
-        va_list args_copy;
-        va_copy(args_copy, args);
-        int add_len = safe_vsnprintf(nullptr, 0, fmt, args_copy);
-        va_end(args_copy);
-        if (add_len < 0) return;
-        std::size_t old_len = mem ? std::strlen(static_cast<char*>(mem.get())) : 0;
-        std::size_t new_len = old_len + static_cast<std::size_t>(add_len) + 1;
-        // Speicher neu reservieren
-        char* old_data = static_cast<char*>(mem.release());
+
+        constexpr size_t arg_count = sizeof...(Args);
+
+        size_t placeholder_count = count_placeholders(fmt);
+
+        if (placeholder_count != arg_count) {
+            printf("appendf(): \033[31m placeholder mismatch (expected %zu, got %zu), content: '%s' \033[0m\n", placeholder_count, arg_count, fmt);
+            return;
+        }
+
+        std::string tmp;
+        format_append(tmp, fmt, std::forward<Args>(args)...);
+        std::size_t old_len = mem ? std::strlen(mem.get()) : 0;
+        std::size_t add_len = tmp.size();
+        std::size_t new_len = old_len + add_len + 1;
+        char*       old_data = static_cast<char*>(mem.release());
         reset();
         alloc(new_len);
         if (!mem) {
-            printf("OOM: appendf_va() failed for %zu bytes\n", new_len);
-            if (old_data) free(old_data);
+            printf("OOM: appendf1() failed for %zu bytes\n", new_len);
+            if (old_data) { free(old_data); }
             return;
         }
-        // Vorherigen Inhalt kopieren
-        if (old_data) {
+
+        // alten Text kopieren
+        if (old_data && old_len > 0) {
             std::memcpy(mem.get(), old_data, old_len);
             free(old_data);
         }
-        // check null pointer
-        safe_vsnprintf(static_cast<char*>(mem.get()) + old_len, new_len - old_len, fmt, args);
+
+        // neuen Text anhängen
+        std::memcpy(mem.get() + old_len, tmp.c_str(), add_len + 1);
     }
+
     // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
     // 📌📌📌 I N D E X _ O F   📌📌📌
 
@@ -1203,13 +1089,54 @@ class ps_ptr {
         log_d("index_of: Needle not found within %lu bytes", max_length);
         return -1;
     }
-
-    // Overload for C-string needle (automatically determines needle length, excluding null terminator)
     template <typename U = T>
         requires std::is_same_v<U, char>
     int32_t special_index_of(const char* needle, uint32_t max_length) const {
         return special_index_of(needle, needle ? std::strlen(needle) : 0, max_length);
     }
+
+    // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+    // 📌📌📌  L A S T _ S P E C I A L _ I N D E X _ O F  📌📌📌
+    // Overload for C-string needle (automatically determines needle length, excluding null terminator)
+    // Searches backwards for needle in the buffer.
+    // Returns the offset of the last occurrence or -1 if not found.
+
+    int32_t last_special_index_of(const char* needle, uint32_t needle_length, uint32_t max_length) const {
+        static_assert(std::is_same_v<T, char>, "last_special_index_of is only valid for ps_ptr<char>");
+
+        if (!mem || !get()) {
+            log_e("last_special_index_of: No valid buffer data");
+            return -1;
+        }
+
+        if (!needle || needle_length == 0) {
+            log_e("last_special_index_of: Invalid needle (null or empty)");
+            return -1;
+        }
+
+        if (max_length < needle_length) {
+            log_e("last_special_index_of: max_length (%u) too short to find needle of length %u", max_length, needle_length);
+            return -1;
+        }
+
+        const char* data = get();
+
+        for (int32_t i = static_cast<int32_t>(max_length - needle_length); i >= 0; --i) {
+
+            if (std::memcmp(data + i, needle, needle_length) == 0) { return i; }
+        }
+
+        log_d("last_special_index_of: Needle not found within %lu bytes", max_length);
+        return -1;
+    }
+
+    // Overload for C-string needle
+    template <typename U = T>
+        requires std::is_same_v<U, char>
+    int32_t last_special_index_of(const char* needle, uint32_t max_length) const {
+        return last_special_index_of(needle, needle ? std::strlen(needle) : 0, max_length);
+    }
+
     // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
     // 📌📌📌 I N D E X _ O F _ I C A S E  📌📌📌
 
@@ -1293,19 +1220,39 @@ class ps_ptr {
         return -1;
     }
 
-    // int last_index_of(const T& value, int start_pos = -1) const {
-    //     if (!mem || allocated_size < sizeof(T)) return -1;
+    // ps_ptr<char> str;
+    // str.assign("/audiofiles/my_playlist/podcast/h.mp3");
+    // int p1 = str.last_index_of("/");          // 31
+    // int p2 = str.last_index_of("podcast");    // 24
+    // int p3 = str.last_index_of(".mp3");       // 33
+    // int p4 = str.last_index_of("xyz");        // -1
 
-    //     std::size_t count = allocated_size / sizeof(T);
-    //     T*          data = get();
+    // ps_ptr<char> str;
+    // str.assign("abc test abc test abc");
+    // int last = str.last_index_of("abc");      // 18
+    // int prev = str.last_index_of("abc", last - 1); // 9
 
-    //     if (start_pos < 0 || start_pos >= static_cast<int>(count)) start_pos = static_cast<int>(count) - 1;
+    template <typename U = T>
+        requires std::is_same_v<U, char>
+    int last_index_of(const char* substr, int start_pos = -1) const {
+        if (!mem || !substr || !*substr) return -1;
 
-    //     for (int i = start_pos; i >= 0; --i) {
-    //         if (data[i] == value) return i;
-    //     }
-    //     return -1;
-    // }
+        const char* str = static_cast<const char*>(mem.get());
+
+        int len = static_cast<int>(std::strlen(str));
+        int sub_len = static_cast<int>(std::strlen(substr));
+
+        if (sub_len > len) return -1;
+
+        // Standard: am Ende beginnen
+        if (start_pos < 0 || start_pos > len - sub_len) { start_pos = len - sub_len; }
+
+        for (int i = start_pos; i >= 0; --i) {
+            if (std::strncmp(str + i, substr, sub_len) == 0) { return i; }
+        }
+        return -1;
+    }
+
     // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
     // 📌📌📌 I N D E X _ O F _ S U B S T R   📌📌📌
 
@@ -1345,6 +1292,44 @@ class ps_ptr {
 
         return ps_ptr<char>(src + pos, n);
     }
+    // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+    // 📌📌📌  T O L O W E R C A S E  📌📌📌
+
+    // ps_ptr<char> a;  // ascii and ISO-8859-1 only!
+    // a = "Hallo Welt!";
+    // a.toLowerCase();
+    // printf("%s\n", a.get());   // hallo welt!
+
+    template <typename U = T>
+        requires std::is_same_v<U, char>
+    void toLowerCase() {
+        if (!mem) return;
+
+        char* str = get();
+        if (!str) return;
+
+        for (; *str; ++str) { *str = static_cast<char>(std::tolower(static_cast<unsigned char>(*str))); }
+    }
+
+    // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+    // 📌📌📌  T O U P P E R C A S E  📌📌📌
+
+    // ps_ptr<char> a; // ascii and ISO-8859-1 only!
+    // a = "Hallo Welt!";
+    // a.toUpperCase();
+    // printf("%s\n", a.get());   // HALLO WELT!
+
+    template <typename U = T>
+        requires std::is_same_v<U, char>
+    void toUpperCase() {
+        if (!mem) return;
+
+        char* str = get();
+        if (!str) return;
+
+        for (; *str; ++str) { *str = static_cast<char>(std::toupper(static_cast<unsigned char>(*str))); }
+    }
+
     // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
     // 📌📌📌  S T R L E N  📌📌📌
 
@@ -1761,9 +1746,7 @@ class ps_ptr {
     // 📌📌📌   A T    📌📌📌
 
     // Special method for ps_ptr<ps_ptr<T>>
-    template <typename U = T> auto at(size_t index) -> typename std::enable_if<std::is_same<U, ps_ptr<typename U::element_type>>::value, ps_ptr<typename U::element_type>&>::type {
-        return static_cast<ps_ptr<typename U::element_type>*>(get())[index];
-    }
+    template <typename U = T> auto at(size_t index) -> typename std::enable_if<std::is_same<U, ps_ptr<typename U::element_type>>::value, ps_ptr<typename U::element_type>&>::type { return static_cast<ps_ptr<typename U::element_type>*>(get())[index]; }
     using element_type = T;
     // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
     // 📌📌📌  A S  📌📌📌
@@ -1900,6 +1883,10 @@ class ps_ptr {
         const char* str = get();
         char*       end = nullptr;
         long        result = std::strtol(str, &end, base);
+        if (result == 0 && errno == EINVAL) {
+            log_e("invalid content %s", str);
+            return 0;
+        }
 
         if (end == str) {
             log_e("to_int32: Invalid numeric value in '%s' for base %i", str, base);
@@ -2007,6 +1994,7 @@ class ps_ptr {
 
     void remove_chars(const char* chars) {
         if (!valid() || !chars) return;
+        char* n = name;
         char* dst = get();
         char* src = get();
 
@@ -2015,6 +2003,7 @@ class ps_ptr {
             ++src;
         }
         *dst = '\0';
+        name = n;
     }
     // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
     // 📌📌📌  R E P L A C E   📌📌📌
@@ -2224,7 +2213,10 @@ class ps_ptr {
     // 📌📌📌  C L E A R   📌📌📌
 
     void clear() {
-        if (mem && allocated_size > 0) { std::memset(mem.get(), 0, allocated_size); length_ = 0; }
+        if (mem && allocated_size > 0) {
+            std::memset(mem.get(), 0, allocated_size);
+            length_ = 0;
+        }
     }
     // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
     // 📌📌📌  S I Z E   📌📌📌
@@ -2272,8 +2264,7 @@ class ps_ptr {
 
         uint8_t items_per_line = 30;
 
-        static const char* sym[32] = {"NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "BEL", "BS ", "TAB", "LF ", "VT ", "FF ", "CR ", "SO ", "SI ",
-                                      "DLE", "DC1", "DC2", "DC3", "DC4", "NAK", "SYN", "ETB", "CAN", "EM ", "SUB", "ESC", "FS ", "GS ", "RS ", "US "};
+        static const char* sym[32] = {"NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "BEL", "BS ", "TAB", "LF ", "VT ", "FF ", "CR ", "SO ", "SI ", "DLE", "DC1", "DC2", "DC3", "DC4", "NAK", "SYN", "ETB", "CAN", "EM ", "SUB", "ESC", "FS ", "GS ", "RS ", "US "};
 
         const uint8_t* buff = reinterpret_cast<const uint8_t*>(get());
         if (!name)
@@ -2361,7 +2352,7 @@ class ps_ptr {
     // Safe operator[] with logging
     T& operator[](std::size_t index) noexcept {
         if (index >= allocated_size) {
-            log_e("ps_ptr[]: Index %zu out of bounds (size = %zu)", index, allocated_size);
+            log_e("[%s:%i] ps_ptr[]: Index %zu out of bounds (size = %zu, name = %s)", __FILE__, __LINE__, index, allocated_size, name ? name : "unnamed");
             return dummy; // Access allowed, but ineffective
         }
         return mem[index];
@@ -2369,7 +2360,7 @@ class ps_ptr {
 
     const T& operator[](std::size_t index) const noexcept {
         if (index >= allocated_size) {
-            log_e("ps_ptr[] (const): Index %zu out of bounds (size = %zu)", index, allocated_size);
+            log_e("[%s:%i] ps_ptr[]: Index %zu out of bounds (size = %zu, name = %s)", __FILE__, __LINE__, index, allocated_size, name ? name : "unnamed");
             return dummy;
         }
         return mem[index];
@@ -2424,6 +2415,298 @@ class ps_ptr {
     std::span<T> span() noexcept { return std::span<T>(mem.get(), allocated_size); }
 
     std::span<const T> span() const noexcept { return std::span<const T>(mem.get(), allocated_size); }
+
+    // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+    // 📌📌📌  F O R M A T  📌📌📌 (fmt lib within class)
+    // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+
+    template <typename V> std::string to_string_any(const V& v) {
+        using Raw = std::remove_cv_t<std::remove_reference_t<V>>;
+        using D = std::decay_t<V>;
+
+        // ps_ptr<char>
+        if constexpr (std::is_same_v<Raw, ps_ptr<char>>) {
+            const char* str = v.c_get();
+            return str ? std::string(str) : "";
+        }
+        // Treat character arrays as text in the same way as string literals.
+        else if constexpr (std::is_array_v<Raw> && std::is_same_v<std::remove_extent_t<Raw>, char>) {
+            return std::string(v);
+        }
+        // BOOL
+        else if constexpr (std::is_same_v<D, bool>) {
+            return v ? "true" : "false";
+        }
+        // FLOAT
+        else if constexpr (std::is_same_v<D, float> || std::is_same_v<D, double>) {
+            char buf[32];
+            snprintf(buf, sizeof(buf), "%g", v);
+            return buf;
+        }
+        // INTEGER / ENUM
+        else if constexpr (std::is_integral_v<D> || std::is_enum_v<D>) {
+            return std::to_string(static_cast<long long>(v));
+        }
+        // POINTER
+        else if constexpr (std::is_pointer_v<D>) {
+            // char*
+            if constexpr (std::is_same_v<D, char*> || std::is_same_v<D, const char*>) {
+                return v ? std::string(v) : "";
+            }
+            // unsigned char*
+            else if constexpr (std::is_same_v<D, unsigned char*> || std::is_same_v<D, const unsigned char*>) {
+                return v ? std::string(reinterpret_cast<const char*>(v)) : "";
+            }
+
+            // generic pointer
+            else {
+                char buf[32];
+                snprintf(buf, sizeof(buf), "%p", static_cast<const void*>(v));
+                return buf;
+            }
+        }
+        // fallback
+        else {
+            return v;
+        }
+    }
+
+    void format_append(std::string& out, const char* fmt) { out += fmt; }
+
+    template <typename First, typename... Rest> void format_append(std::string& out, const char* fmt, First&& first, Rest&&... rest) {
+        while (*fmt) {
+
+            // Start eines Formatfeldes?
+            if (*fmt == '{') {
+
+                // Escape {{
+                if (fmt[1] == '{') {
+                    out += '{';
+                    fmt += 2;
+                    continue;
+                }
+
+                // Ende suchen
+                const char* end = std::strchr(fmt, '}');
+
+                // Fehlerfall: keine schließende Klammer
+                if (!end) {
+                    out += *fmt++;
+                    continue;
+                }
+
+                // Inhalt zwischen { ... }
+                std::string spec_str(fmt + 1, end - fmt - 1);
+
+                format_spec fs;
+
+                // Nur parsen wenn Inhalt existiert
+                // also {:02} usw.
+                if (!spec_str.empty()) { fs = parse_format(spec_str.c_str()); }
+
+                // Wert formatieren
+                out += format_value(std::forward<First>(first), fs);
+
+                // Rekursiv weitermachen
+                format_append(out, end + 1, std::forward<Rest>(rest)...);
+
+                return;
+            }
+
+            // Escape }}
+            if (fmt[0] == '}' && fmt[1] == '}') {
+                out += '}';
+                fmt += 2;
+                continue;
+            }
+
+            out += *fmt++;
+        }
+    }
+
+    struct format_spec {
+        int  width = 0;
+        int  precision = -1;
+        char fill = ' ';
+        char type = 0;
+        bool upper = false;
+        bool align_right = false;
+    };
+
+    inline format_spec parse_format(const char* fmt) {
+        format_spec fs;
+
+        // {:02}
+        if (*fmt == ':') {
+            ++fmt;
+
+            //  Right-aligned?
+            if (*fmt == '-') {
+                fs.align_right = true;
+                ++fmt;
+            }
+
+            // leading zero
+            if (*fmt == '0') {
+                fs.fill = '0';
+                ++fmt;
+            }
+
+            // width
+            while (isdigit(*fmt)) {
+                fs.width = fs.width * 10 + (*fmt - '0');
+                ++fmt;
+            }
+
+            // precision
+            if (*fmt == '.') {
+                ++fmt;
+                fs.precision = 0;
+                while (isdigit(*fmt)) {
+                    fs.precision = fs.precision * 10 + (*fmt - '0');
+                    ++fmt;
+                }
+            }
+
+            // type
+            if (*fmt) {
+                fs.type = *fmt;
+                if (*fmt == 'X') fs.upper = true;
+            }
+        }
+        return fs;
+    }
+
+    template <typename V> std::string format_value(const V& value, const format_spec& fs) {
+        char buf[64];
+
+        // bool ist in C++ ein Integraltyp, soll hier aber als Text ausgegeben werden.
+        if constexpr (std::is_same_v<std::remove_cv_t<std::remove_reference_t<V>>, bool>) { return value ? "true" : "false"; }
+
+        // ps_ptr<char>
+        if constexpr (std::is_same_v<std::remove_cv_t<std::remove_reference_t<V>>, ps_ptr<char>>) {
+            const char* str = value.c_get();
+            return str ? std::string(str) : std::string("");
+        }
+
+        // CHAR - separate Behandlung vor is_integral_v
+        if constexpr (std::is_same_v<std::remove_cv_t<std::remove_reference_t<V>>, char>) {
+            if (fs.type == 'c' || fs.type == 0) { // 'c' oder kein Specifier
+                buf[0] = value;
+                buf[1] = '\0';
+                return buf;
+            }
+        }
+
+        if constexpr (std::is_integral_v<V>) {
+            // HEX
+            if (fs.type == 'X') {
+                if (fs.width > 0) {
+                    const int safe_width = (fs.width > 30) ? 30 : fs.width;
+                    snprintf(buf, sizeof(buf), "%0*llX", safe_width, (unsigned long long)value);
+                } else {
+                    snprintf(buf, sizeof(buf), "%llX", (unsigned long long)value);
+                }
+                std::string s = buf;
+                apply_width(s, fs, true);
+                return s;
+            }
+            // HEX
+            if (fs.type == 'x') {
+                if (fs.width > 0) {
+                    const int safe_width = (fs.width > 30) ? 30 : fs.width;
+                    snprintf(buf, sizeof(buf), "%0*llx", safe_width, (unsigned long long)value);
+                } else {
+                    snprintf(buf, sizeof(buf), "%llx", (unsigned long long)value);
+                }
+                std::string s = buf;
+                apply_width(s, fs, true);
+                return s;
+            }
+
+            // Integer mit Padding
+            if (fs.width > 0) {
+                const int safe_width = (fs.width > 30) ? 30 : fs.width;
+                if (fs.fill == '0') {
+                    snprintf(buf, sizeof(buf), "%0*lld", safe_width, (long long)value);
+                } else {
+                    snprintf(buf, sizeof(buf), "%*lld", safe_width, (long long)value);
+                }
+                std::string s = buf;
+                apply_width(s, fs, true);
+                return s;
+            }
+            std::string s = to_string_any(value);
+            apply_width(s, fs, true);
+            return s;
+        }
+        // FLOAT
+        if constexpr (std::is_floating_point_v<V>) {
+            if (fs.precision >= 0) {
+                snprintf(buf, sizeof(buf), "%.*f", fs.precision, value);
+                std::string s = buf;
+                apply_width(s, fs, true);
+                return s;
+            }
+            snprintf(buf, sizeof(buf), "%g", value);
+            std::string s = buf;
+            apply_width(s, fs, true);
+            return s;
+        }
+
+        std::string s = to_string_any(value);
+        apply_width(s, fs, false);
+        return s;
+    }
+
+    inline size_t count_placeholders(const char* fmt) {
+        size_t count = 0;
+
+        while (*fmt) {
+            // escaped {{
+            if (fmt[0] == '{' && fmt[1] == '{') {
+                fmt += 2;
+                continue;
+            }
+            // escaped }}
+            if (fmt[0] == '}' && fmt[1] == '}') {
+                fmt += 2;
+                continue;
+            }
+
+            // echtes {
+            if (*fmt == '{') {
+                const char* end = std::strchr(fmt, '}');
+
+                if (end) {
+                    ++count;
+                    fmt = end + 1;
+                    continue;
+                }
+            }
+            ++fmt;
+        }
+        return count;
+    }
+
+    inline void apply_width(std::string& s, const format_spec& fs, bool numeric = false) {
+        if (fs.width <= 0) return;
+
+        if ((int)s.size() >= fs.width) return;
+        size_t missing = fs.width - s.size();
+        // Always fill in the numbers at the top
+        if (numeric) {
+            s.insert(s.begin(), missing, fs.fill);
+            return;
+        }
+
+        // Strings
+        if (fs.align_right) {
+            s.insert(s.begin(), missing, fs.fill);
+        } else {
+            s.append(missing, fs.fill);
+        }
+    }
 };
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 // 📌📌📌  O P E R A T O R  📌📌📌 (witout class)

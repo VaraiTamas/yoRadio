@@ -79,6 +79,8 @@ extern IRrecv         irrecv;
 extern decode_results irResults;
 
 void setup() {
+     pinMode(POWER_LED, OUTPUT);
+    if (POWER_LED != 255) { digitalWrite(POWER_LED, HIGH); }
     Serial.begin(115200);
     EEPROM.begin(EEPROM_SIZE);
 #if IR_PIN != 255
@@ -125,8 +127,6 @@ void setup() {
     clock_tts_setup(); // Módosítás: plussz sor. "clock_tts"
 #endif
     Audio::audio_info_callback = my_audio_info; // "audio_change" audiohandlers.h ban kezelve.
-    pinMode(POWER_LED, OUTPUT);
-    if (POWER_LED != 255) { digitalWrite(POWER_LED, HIGH); }
     pm.on_end_setup();
 }
 
